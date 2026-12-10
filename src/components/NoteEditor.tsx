@@ -45,6 +45,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onBackToMobileList,
   autoSaveStatus,
 }) => {
+  const [activeTab, setActiveTab] = useState<'text' | 'drawing' | 'voice'>('text');
+  const [tagInput, setTagInput] = useState('');
+  const [newTaskText, setNewTaskText] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
   if (!note) {
     return (
       <div className="flex flex-col items-center justify-center h-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-8 text-center shadow-2xs">
@@ -58,11 +63,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       </div>
     );
   }
-
-  const [activeTab, setActiveTab] = useState<'text' | 'drawing' | 'voice'>('text');
-  const [tagInput, setTagInput] = useState('');
-  const [newTaskText, setNewTaskText] = useState('');
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Debounced update helper
   const handleFieldChange = (fields: Partial<Note>) => {
@@ -130,7 +130,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
     setTimeout(() => {
       textarea.focus();
-      textarea.setSelectionRange(start + prefix.length, end + prefix.length);
+      textarea.setSelectionRange(
+        start + prefix.length,
+        start + prefix.length + selectedText.length
+      );
     }, 50);
   };
 
@@ -238,7 +241,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           ) : (
             <button
               type="button"
-              onClick={() => onDeleteNote(note.id)}
+              onClick={() => {
+                if (window.confirm('確定要將此筆記移至垃圾桶嗎？')) {
+                  onDeleteNote(note.id);
+                }
+              }}
               className="p-2 rounded-2xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-all"
               title="移至垃圾桶"
             >

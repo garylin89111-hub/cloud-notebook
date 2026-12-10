@@ -74,8 +74,9 @@ export default function App() {
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
-  // Latest notes ref for beforeunload saving
+  // Latest notes ref for beforeunload saving & initial load guard
   const notesRef = useRef<Note[]>([]);
+  const hasLoadedLocalNotesRef = useRef<boolean>(false);
   useEffect(() => {
     notesRef.current = notes;
   }, [notes]);
@@ -103,14 +104,16 @@ export default function App() {
   const [newBatchFolderInput, setNewBatchFolderInput] = useState<string>('');
   const [copiedBatchToast, setCopiedBatchToast] = useState(false);
 
-  // Initial Load from IndexedDB
+  // Initial Load from IndexedDB (avoid redundant reload if restoreSession already loaded for this user)
   useEffect(() => {
+    if (!user?.email && isInitializing) return;
     async function loadData() {
       const loadedNotes = await getLocalNotes(user?.email);
       setNotes(loadedNotes);
+      hasLoadedLocalNotesRef.current = true;
     }
     loadData();
-  }, [user?.email]);
+  }, [user?.email, isInitializing]);
 
 // Helper to merge local notes and remote notes by updatedAt timestamp (Never overwrite newer edits with older remote copies)
 const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] => {
@@ -217,12 +220,12 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
       // ⚡ 步驟一：先從 IndexedDB 載入本地筆記（必須在關閉載入畫面之前完成）
       if (sessionUser) {
         try {
-          const { getLocalNotes: loadNotes } = await import('./services/storage');
-          const localNotes = await loadNotes(sessionUser.email);
+          const localNotes = await getLocalNotes(sessionUser.email);
           if (localNotes && localNotes.length > 0) {
             setNotes(localNotes);
             notesRef.current = localNotes;
           }
+          hasLoadedLocalNotesRef.current = true;
         } catch (e) {
           console.error('Failed to load local notes on mount:', e);
         }
@@ -294,21 +297,18 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
   };
 
   const handleDisconnectGoogle = async () => {
-    // 徹底清除當前使用者的本地 IndexedDB 快取
-    await saveLocalNotes([], user?.email);
-    
-    // 清除 Session
+    // 保留本地 IndexedDB 快取以避免尚未同步的筆記遺失，僅清除登入 Session 與重置模式
     setUser(null);
     localStorage.removeItem('cloudnotes_google_session');
     handleUpdateSettings({ ...settings, mode: 'demo' });
     
-    // 強制重新載入網頁，徹底重置所有 React State (notes, selections 等)，確保最乾淨的登出狀態
+    // 強制重新載入網頁，徹底重置所有 React State，確保最乾淨的登出狀態
     window.location.reload();
   };
 
-  // Debounced Auto-save to IndexedDB (1.5s)
+  // Debounced Auto-save to IndexedDB (1.5s) — allow saving empty array when user intentionally deletes all notes
   useEffect(() => {
-    if (notes.length === 0) return;
+    if (!hasLoadedLocalNotesRef.current) return;
     setAutoSaveStatus('saving');
 
     const timer = setTimeout(() => {
@@ -321,7 +321,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [notes, settings.mode, settings.isAutoSync, user]);
+  }, [notes, settings.mode, settings.isAutoSync, user, handleSyncToDrive]);
 
   // Flush pending changes on page refresh/close
   useEffect(() => {
@@ -480,18 +480,20 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
     }
   };
 
-  // Pin / Favorite / Lock / Delete Toggles
+  // Pin / Favorite / Lock / Delete Toggles (always update updatedAt for accurate cloud sync)
   const handleTogglePin = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    const now = new Date().toISOString();
     setNotes((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isPinned: !n.isPinned } : n))
+      prev.map((n) => (n.id === id ? { ...n, isPinned: !n.isPinned, updatedAt: now } : n))
     );
   };
 
   const handleToggleFavorite = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    const now = new Date().toISOString();
     setNotes((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isFavorite: !n.isFavorite } : n))
+      prev.map((n) => (n.id === id ? { ...n, isFavorite: !n.isFavorite, updatedAt: now } : n))
     );
   };
 
@@ -503,14 +505,16 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
     if (targetNote.isLocked) {
       setPendingUnlockAction({ type: 'unlock_note', noteId: id });
     } else {
+      const now = new Date().toISOString();
       setNotes((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, isLocked: true } : n))
+        prev.map((n) => (n.id === id ? { ...n, isLocked: true, updatedAt: now } : n))
       );
     }
   };
 
   const handleToggleChecklist = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    const now = new Date().toISOString();
     setNotes((prev) =>
       prev.map((n) => {
         if (n.id === id) {
@@ -518,11 +522,12 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
           if (hasTasks) {
             const allCompleted = n.tasks.every((t) => t.completed);
             if (allCompleted) {
-              return { ...n, tasks: [] };
+              return { ...n, tasks: [], updatedAt: now };
             } else {
               return {
                 ...n,
                 tasks: n.tasks.map((t) => ({ ...t, completed: true })),
+                updatedAt: now,
               };
             }
           } else {
@@ -531,6 +536,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
               tasks: [
                 { id: 'task-' + Date.now(), text: '待辦事項', completed: false },
               ],
+              updatedAt: now,
             };
           }
         }
@@ -541,6 +547,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
 
   const handleDeleteNote = useCallback((id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    const now = new Date().toISOString();
     setNotes((prev) =>
       prev
         .map((n) => {
@@ -549,7 +556,8 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
             return {
               ...n,
               isDeleted: true,
-              deletedAt: new Date().toISOString(),
+              deletedAt: now,
+              updatedAt: now,
             };
           }
           return n;
@@ -565,9 +573,10 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
 
   const handleRestoreNote = useCallback((id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
+    const now = new Date().toISOString();
     setNotes((prev) =>
       prev.map((n) =>
-        n.id === id ? { ...n, isDeleted: false, deletedAt: undefined } : n
+        n.id === id ? { ...n, isDeleted: false, deletedAt: undefined, updatedAt: now } : n
       )
     );
   }, []);
@@ -605,8 +614,9 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
       saveStoredFolders(updatedFolders);
     }
 
+    const now = new Date().toISOString();
     setNotes((prev) =>
-      prev.map((n) => (selectedNoteIds.includes(n.id) ? { ...n, folder: finalFolder } : n))
+      prev.map((n) => (selectedNoteIds.includes(n.id) ? { ...n, folder: finalFolder, updatedAt: now } : n))
     );
     setSelectedNoteIds([]);
     setIsBatchMoveOpen(false);
@@ -622,9 +632,10 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
     if (allLocked) {
       setPendingUnlockAction({ type: 'batch_unlock', noteIds: selectedNoteIds });
     } else {
+      const now = new Date().toISOString();
       setNotes((prev) =>
         prev.map((n) =>
-          selectedNoteIds.includes(n.id) ? { ...n, isLocked: true } : n
+          selectedNoteIds.includes(n.id) ? { ...n, isLocked: true, updatedAt: now } : n
         )
       );
       setSelectedNoteIds([]);
@@ -634,8 +645,9 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
   // Batch Remove Notes From Folder (Move to 未分類)
   const handleBatchRemoveFromFolder = useCallback(() => {
     if (selectedNoteIds.length === 0) return;
+    const now = new Date().toISOString();
     setNotes((prev) =>
-      prev.map((n) => (selectedNoteIds.includes(n.id) ? { ...n, folder: '未分類' } : n))
+      prev.map((n) => (selectedNoteIds.includes(n.id) ? { ...n, folder: '未分類', updatedAt: now } : n))
     );
     setSelectedNoteIds([]);
   }, [selectedNoteIds]);
@@ -647,10 +659,11 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
     if (isTrash) {
       setNotes((prev) => prev.filter((n) => !selectedNoteIds.includes(n.id)));
     } else {
+      const now = new Date().toISOString();
       setNotes((prev) =>
         prev.map((n) =>
           selectedNoteIds.includes(n.id)
-            ? { ...n, isDeleted: true, deletedAt: new Date().toISOString() }
+            ? { ...n, isDeleted: true, deletedAt: now, updatedAt: now }
             : n
         )
       );
@@ -662,9 +675,10 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
   // Batch Restore Notes from Trash
   const handleBatchRestoreNotes = useCallback(() => {
     if (selectedNoteIds.length === 0) return;
+    const now = new Date().toISOString();
     setNotes((prev) =>
       prev.map((n) =>
-        selectedNoteIds.includes(n.id) ? { ...n, isDeleted: false, deletedAt: undefined } : n
+        selectedNoteIds.includes(n.id) ? { ...n, isDeleted: false, deletedAt: undefined, updatedAt: now } : n
       )
     );
     setSelectedNoteIds([]);
@@ -1047,8 +1061,8 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
                 }}
                 className={`w-full p-3 rounded-xl border text-xs font-bold text-left flex items-center justify-between transition-all ${
                   targetBatchFolder === '未分類' && !newBatchFolderInput
-                    ? 'bg-amber-500/20 border-amber-500 text-amber-400 shadow-sm'
-                    : 'bg-[#171719] border-slate-200 dark:border-[#2C2C30] text-slate-300 hover:bg-[#252528]'
+                    ? 'bg-amber-500/20 border-amber-500 text-amber-500 dark:text-amber-400 shadow-sm'
+                    : 'bg-slate-100 dark:bg-[#171719] border-slate-200 dark:border-[#2C2C30] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#252528]'
                 }`}
               >
                 <div className="flex items-center gap-2">
@@ -1070,7 +1084,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
                     className={`p-3 rounded-xl border text-xs font-bold text-left flex items-center gap-2 transition-all ${
                       targetBatchFolder === folder && !newBatchFolderInput
                         ? 'bg-[#0381FE]/20 border-[#0381FE] text-[#0381FE]'
-                        : 'bg-[#171719] border-slate-200 dark:border-[#2C2C30] text-slate-300 hover:bg-[#252528]'
+                        : 'bg-slate-100 dark:bg-[#171719] border-slate-200 dark:border-[#2C2C30] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#252528]'
                     }`}
                   >
                     <FolderInput className="w-4 h-4 shrink-0" />
@@ -1086,7 +1100,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
                   value={newBatchFolderInput}
                   onChange={(e) => setNewBatchFolderInput(e.target.value)}
                   placeholder="輸入新資料夾名稱..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-[#171719] border border-slate-200 dark:border-[#2C2C30] text-xs font-medium text-slate-900 dark:text-white placeholder-slate-500 focus:outline-none focus:border-[#0381FE]"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-[#171719] border border-slate-200 dark:border-[#2C2C30] text-xs font-medium text-slate-900 dark:text-white placeholder-slate-500 focus:outline-none focus:border-[#0381FE]"
                 />
               </div>
             </div>
@@ -1095,7 +1109,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
               <button
                 type="button"
                 onClick={() => setIsBatchMoveOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-[#2C2C30] hover:bg-slate-200 dark:bg-[#38383F] text-slate-300 transition-colors"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-[#2C2C30] hover:bg-slate-300 dark:hover:bg-[#38383F] text-slate-700 dark:text-slate-300 transition-colors"
               >
                 取消
               </button>
@@ -1139,7 +1153,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
               <button
                 type="button"
                 onClick={handleDownloadBatchTxt}
-                className="w-full p-3.5 rounded-xl bg-[#171719] hover:bg-[#252528] border border-slate-200 dark:border-[#2C2C30] flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white transition-colors"
+                className="w-full p-3.5 rounded-xl bg-slate-100 dark:bg-[#171719] hover:bg-slate-200 dark:hover:bg-[#252528] border border-slate-200 dark:border-[#2C2C30] flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white transition-colors"
               >
                 <div className="flex items-center gap-3">
                   <FileText className="w-5 h-5 text-amber-400" />
@@ -1154,7 +1168,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
               <button
                 type="button"
                 onClick={handleDownloadBatchJson}
-                className="w-full p-3.5 rounded-xl bg-[#171719] hover:bg-[#252528] border border-slate-200 dark:border-[#2C2C30] flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white transition-colors"
+                className="w-full p-3.5 rounded-xl bg-slate-100 dark:bg-[#171719] hover:bg-slate-200 dark:hover:bg-[#252528] border border-slate-200 dark:border-[#2C2C30] flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white transition-colors"
               >
                 <div className="flex items-center gap-3">
                   <Download className="w-5 h-5 text-sky-400" />
@@ -1169,7 +1183,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
               <button
                 type="button"
                 onClick={handleCopyBatchToClipboard}
-                className="w-full p-3.5 rounded-xl bg-[#171719] hover:bg-[#252528] border border-slate-200 dark:border-[#2C2C30] flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white transition-colors"
+                className="w-full p-3.5 rounded-xl bg-slate-100 dark:bg-[#171719] hover:bg-slate-200 dark:hover:bg-[#252528] border border-slate-200 dark:border-[#2C2C30] flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white transition-colors"
               >
                 <div className="flex items-center gap-3">
                   <Copy className="w-5 h-5 text-emerald-400" />
@@ -1192,7 +1206,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
               <button
                 type="button"
                 onClick={() => setIsBatchShareOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-[#2C2C30] hover:bg-slate-200 dark:bg-[#38383F] text-slate-300 transition-colors"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-[#2C2C30] hover:bg-slate-300 dark:hover:bg-[#38383F] text-slate-700 dark:text-slate-300 transition-colors"
               >
                 關閉
               </button>
@@ -1230,7 +1244,7 @@ const mergeNotesWithRemote = (localNotes: Note[], remoteNotes: Note[]): Note[] =
               <button
                 type="button"
                 onClick={() => setIsBatchDeleteConfirmOpen(false)}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-[#2C2C30] hover:bg-slate-200 dark:bg-[#38383F] text-slate-300 transition-colors"
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-200 dark:bg-[#2C2C30] hover:bg-slate-300 dark:hover:bg-[#38383F] text-slate-700 dark:text-slate-300 transition-colors"
               >
                 取消
               </button>

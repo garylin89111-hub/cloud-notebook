@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { 
   X, 
   Sparkles, 
@@ -20,13 +20,28 @@ interface ChangelogModalProps {
 }
 
 export const ChangelogModal: React.FC<ChangelogModalProps> = ({ isOpen, onClose }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm select-none animate-in fade-in duration-150">
-      <div className="bg-white dark:bg-[#1F1F22] w-full max-w-2xl max-h-[85vh] rounded-3xl shadow-2xl overflow-hidden border border-slate-300 dark:border-[#333338] flex flex-col text-slate-900 dark:text-white">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm select-none animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-[#1F1F22] w-full max-w-2xl max-h-[85vh] rounded-3xl shadow-2xl overflow-hidden border border-slate-300 dark:border-[#333338] flex flex-col text-slate-900 dark:text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-[#2C2C30] bg-[#171719]">
+        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-[#2C2C30] bg-slate-50 dark:bg-[#171719]">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-[#0381FE]/20 text-[#0381FE]">
               <Layers className="w-5 h-5" />
@@ -43,7 +58,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ isOpen, onClose 
 
           <button
             onClick={onClose}
-            className="p-2 rounded-2xl text-slate-400 hover:text-slate-900 dark:text-white hover:bg-slate-200 dark:bg-[#2C2C30] transition-colors"
+            className="p-2 rounded-2xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#2C2C30] transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -125,7 +140,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ isOpen, onClose 
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-200 dark:border-[#2C2C30] bg-[#171719] flex justify-end">
+        <div className="p-4 border-t border-slate-200 dark:border-[#2C2C30] bg-slate-50 dark:bg-[#171719] flex justify-end">
           <button
             onClick={onClose}
             className="px-5 py-2 rounded-xl bg-[#0381FE] hover:bg-blue-600 text-white font-bold text-xs transition-colors shadow-md"

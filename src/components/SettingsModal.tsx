@@ -53,7 +53,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setMode(settings.mode);
     setAutoSync(settings.isAutoSync);
-  }, [settings.mode, settings.isAutoSync]);
+    setSecurityPin(settings.securityPin || '000');
+  }, [settings.mode, settings.isAutoSync, settings.securityPin]);
+
+  // Esc key to close modal
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   // Password Change State
   const [oldPinInput, setOldPinInput] = useState('');
@@ -82,11 +93,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const updatedPin = newPinInput.trim();
     setSecurityPin(updatedPin);
     onSaveSettings({
-      googleClientId: '',
-      googleApiKey: '',
+      ...settings,
       isAutoSync: autoSync,
       mode: mode,
-      lastSyncedAt: settings.lastSyncedAt,
       securityPin: updatedPin,
     });
     setPinMessage({ type: 'success', text: '鎖定筆記密碼已成功變更！' });
@@ -105,7 +114,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-[#2C2C30] bg-[#171719]">
+        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-[#2C2C30] bg-slate-50 dark:bg-[#171719]">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-[#0381FE]/20 text-[#0381FE]">
               <Settings className="w-5 h-5" />
@@ -122,7 +131,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 rounded-2xl text-slate-400 hover:text-slate-900 dark:text-white hover:bg-slate-200 dark:bg-[#2C2C30] transition-colors"
+            className="p-2 rounded-2xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#2C2C30] transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -140,36 +149,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="pt-2 border-t border-slate-300 dark:border-[#333338] flex flex-wrap items-center justify-between gap-3">
-              {user && (
-                <div className="flex items-center gap-2">
-                  <img src={user.picture} alt="Avatar" className="w-7 h-7 rounded-full border border-[#0381FE]" />
-                  <div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">{user.name}</div>
-                    <div className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
-                      <ShieldCheck className="w-3 h-3" /> 已連結 Google Drive
+              {user ? (
+                <>
+                  <div className="flex items-center gap-2">
+                    <img src={user.picture} alt="Avatar" className="w-7 h-7 rounded-full border border-[#0381FE]" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">{user.name}</div>
+                      <div className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+                        <ShieldCheck className="w-3 h-3" /> 已連結 Google Drive
+                      </div>
                     </div>
                   </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onManualSync}
+                      disabled={isSyncing}
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-all"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                      {isSyncing ? '同步中...' : '手動同步'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onDisconnectGoogle}
+                      className="px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-semibold hover:bg-rose-500 hover:text-white transition-all"
+                    >
+                      登出
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center justify-between w-full gap-3">
+                  <span className="text-xs text-slate-500 dark:text-[#A0A0A0]">尚未連結 Google Drive 帳號</span>
+                  <button
+                    type="button"
+                    onClick={onConnectGoogle}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#0381FE] text-white text-xs font-semibold hover:bg-blue-600 transition-all"
+                  >
+                    連結 Google Drive
+                  </button>
                 </div>
               )}
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onManualSync}
-                  disabled={isSyncing}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-slate-900 dark:text-white text-xs font-semibold hover:bg-emerald-700 transition-all"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  {isSyncing ? '同步中...' : '手動同步'}
-                </button>
-                <button
-                  type="button"
-                  onClick={onDisconnectGoogle}
-                  className="px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-500 text-xs font-semibold hover:bg-rose-500 hover:text-white transition-all"
-                >
-                  登出
-                </button>
-              </div>
             </div>
           </div>
 

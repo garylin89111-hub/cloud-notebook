@@ -268,11 +268,11 @@ export const RightFloatingToolbar: React.FC<RightFloatingToolbarProps> = ({
 
       {/* Voice Recorder Popover */}
       {activePopover === 'mic' && voiceRecorderNode && (
-        <div className="absolute right-16 top-48 bg-white dark:bg-[#1F1F22] border border-slate-300 dark:border-[#333338] rounded-2xl p-4 shadow-2xl w-80 text-slate-900 dark:text-white z-50 animate-in fade-in duration-150">
+        <div className="absolute right-16 top-48 bg-white dark:bg-[#1F1F22] border border-slate-300 dark:border-[#333338] rounded-2xl p-4 shadow-2xl w-[calc(100vw-5.5rem)] max-w-80 text-slate-900 dark:text-white z-50 animate-in fade-in duration-150">
           <div className="flex justify-end mb-2">
             <button
               onClick={() => setActivePopover('none')}
-              className="text-slate-500 dark:text-[#A0A0A0] hover:text-slate-900 dark:text-white p-1"
+              className="text-slate-500 dark:text-[#A0A0A0] hover:text-slate-900 dark:hover:text-white p-1"
             >
               ✕
             </button>
@@ -283,11 +283,11 @@ export const RightFloatingToolbar: React.FC<RightFloatingToolbarProps> = ({
 
       {/* Todo List Popover */}
       {activePopover === 'todo' && todoNode && (
-        <div className="absolute right-16 top-48 bg-white dark:bg-[#1F1F22] border border-slate-300 dark:border-[#333338] rounded-2xl p-4 shadow-2xl w-80 text-slate-900 dark:text-white z-50 animate-in fade-in duration-150">
+        <div className="absolute right-16 top-48 bg-white dark:bg-[#1F1F22] border border-slate-300 dark:border-[#333338] rounded-2xl p-4 shadow-2xl w-[calc(100vw-5.5rem)] max-w-80 text-slate-900 dark:text-white z-50 animate-in fade-in duration-150">
           <div className="flex justify-end mb-2">
             <button
               onClick={() => setActivePopover('none')}
-              className="text-slate-500 dark:text-[#A0A0A0] hover:text-slate-900 dark:text-white p-1"
+              className="text-slate-500 dark:text-[#A0A0A0] hover:text-slate-900 dark:hover:text-white p-1"
             >
               ✕
             </button>

@@ -43,10 +43,32 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({
   const [color, setColor] = useState('#0381FE');
   const [lineWidth, setLineWidth] = useState(4);
   const [isDrawing, setIsDrawing] = useState(false);
+  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Undo / Redo history
+  // Undo / Redo history with refs to avoid stale closures on resize/callbacks
   const [history, setHistory] = useState<ImageData[]>([]);
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
+  const historyRef = useRef<ImageData[]>([]);
+  const historyIndexRef = useRef<number>(-1);
+
+  const saveHistoryState = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const newHistory = historyRef.current.slice(0, historyIndexRef.current + 1);
+    newHistory.push(imgData);
+
+    // Limit stack size to 25 steps
+    if (newHistory.length > 25) newHistory.shift();
+
+    historyRef.current = newHistory;
+    historyIndexRef.current = newHistory.length - 1;
+    setHistory(newHistory);
+    setHistoryIndex(newHistory.length - 1);
+  }, []);
 
   // Resize canvas to parent size while preserving context
   const setupCanvas = useCallback(() => {
@@ -55,13 +77,13 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({
     if (!canvas || !container) return;
 
     const rect = container.getBoundingClientRect();
-    const width = rect.width;
-    const height = Math.max(380, rect.height || 450);
+    const width = Math.max(1, Math.floor(rect.width));
+    const height = Math.max(380, Math.floor(rect.height || 450));
 
-    // Store existing canvas content if any
+    // Store existing canvas content if any before resizing clears it
     const ctx = canvas.getContext('2d');
     let tempImage: HTMLImageElement | null = null;
-    if (canvas.width > 0 && canvas.height > 0) {
+    if (canvas.width > 0 && canvas.height > 0 && historyRef.current.length > 0) {
       tempImage = new Image();
       tempImage.src = canvas.toDataURL();
     }
@@ -75,7 +97,7 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
 
-      if (initialDataUrl && history.length === 0) {
+      if (initialDataUrl && historyRef.current.length === 0) {
         const img = new Image();
         img.onload = () => {
           ctx.drawImage(img, 0, 0, width, height);
@@ -90,7 +112,7 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({
         saveHistoryState();
       }
     }
-  }, [initialDataUrl]);
+  }, [initialDataUrl, saveHistoryState]);
 
   useEffect(() => {
     setupCanvas();
@@ -98,42 +120,27 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({
     return () => window.removeEventListener('resize', setupCanvas);
   }, [setupCanvas]);
 
-  const saveHistoryState = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const newHistory = history.slice(0, historyIndex + 1);
-    newHistory.push(imgData);
-
-    // Limit stack size to 25 steps
-    if (newHistory.length > 25) newHistory.shift();
-
-    setHistory(newHistory);
-    setHistoryIndex(newHistory.length - 1);
-  };
-
   const handleUndo = () => {
-    if (historyIndex > 0) {
-      const prevIndex = historyIndex - 1;
+    if (historyIndexRef.current > 0) {
+      const prevIndex = historyIndexRef.current - 1;
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
-      if (canvas && ctx && history[prevIndex]) {
-        ctx.putImageData(history[prevIndex], 0, 0);
+      if (canvas && ctx && historyRef.current[prevIndex]) {
+        ctx.putImageData(historyRef.current[prevIndex], 0, 0);
+        historyIndexRef.current = prevIndex;
         setHistoryIndex(prevIndex);
       }
     }
   };
 
   const handleRedo = () => {
-    if (historyIndex < history.length - 1) {
-      const nextIndex = historyIndex + 1;
+    if (historyIndexRef.current < historyRef.current.length - 1) {
+      const nextIndex = historyIndexRef.current + 1;
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
-      if (canvas && ctx && history[nextIndex]) {
-        ctx.putImageData(history[nextIndex], 0, 0);
+      if (canvas && ctx && historyRef.current[nextIndex]) {
+        ctx.putImageData(historyRef.current[nextIndex], 0, 0);
+        historyIndexRef.current = nextIndex;
         setHistoryIndex(nextIndex);
       }
     }
@@ -172,9 +179,7 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({
     setIsDrawing(true);
 
     const { x, y } = getCoordinates(e);
-
-    ctx.beginPath();
-    ctx.moveTo(x, y);
+    lastPointRef.current = { x, y };
 
     if (mode === 'eraser') {
       ctx.globalCompositeOperation = 'source-over';
@@ -201,16 +206,21 @@ export const DrawingCanvas: React.FC<DrawingCanvasProps> = ({
     if (!ctx) return;
 
     const { x, y } = getCoordinates(e);
+    const last = lastPointRef.current || { x, y };
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
     ctx.lineTo(x, y);
     ctx.stroke();
+    lastPointRef.current = { x, y };
   };
 
   const stopDrawing = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawing) return;
     const canvas = canvasRef.current;
-    if (canvas) {
+    if (canvas && canvas.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
     }
+    lastPointRef.current = null;
     setIsDrawing(false);
     saveHistoryState();
   };

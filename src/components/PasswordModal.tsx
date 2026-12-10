@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Lock, KeyRound, X } from 'lucide-react';
 
 interface PasswordModalProps {
@@ -21,6 +21,19 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) {
+      setPin('');
+      setErrorMsg('');
+      return;
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -35,11 +48,17 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 select-none animate-in fade-in duration-150">
-      <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#1F1F22] border border-slate-300 dark:border-[#333338] p-6 text-slate-900 dark:text-white shadow-2xl relative">
+    <div
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 select-none animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#1F1F22] border border-slate-300 dark:border-[#333338] p-6 text-slate-900 dark:text-white shadow-2xl relative"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-1 rounded-xl text-slate-400 hover:text-slate-900 dark:text-white hover:bg-slate-200 dark:bg-[#2C2C30]"
+          className="absolute top-4 right-4 p-1 rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#2C2C30]"
         >
           <X className="w-5 h-5" />
         </button>
@@ -63,7 +82,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
                 setPin(e.target.value);
                 setErrorMsg('');
               }}
-              placeholder="輸入 4-8 位解鎖密碼"
+              placeholder="輸入解鎖密碼（預設 000）"
               autoFocus
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 dark:bg-[#121214] border border-slate-200 dark:border-[#2C2C30] focus:border-[#0381FE] text-center tracking-widest text-sm font-bold text-slate-900 dark:text-white placeholder:text-xs placeholder:tracking-normal placeholder-slate-500 focus:outline-none"
             />
@@ -79,7 +98,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-2.5 rounded-xl bg-slate-200 dark:bg-[#2C2C30] hover:bg-slate-200 dark:bg-[#38383F] text-xs font-bold text-slate-500 dark:text-[#A0A0A0] hover:text-slate-900 dark:text-white"
+              className="flex-1 py-2.5 rounded-xl bg-slate-200 dark:bg-[#2C2C30] hover:bg-slate-300 dark:hover:bg-[#38383F] text-xs font-bold text-slate-700 dark:text-[#A0A0A0] hover:text-slate-900 dark:hover:text-white"
             >
               取消
             </button>

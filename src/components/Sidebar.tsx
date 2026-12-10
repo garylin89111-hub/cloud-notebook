@@ -182,19 +182,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 } py-2.5 rounded-xl text-xs font-semibold transition-all ${
                   isSelected
                     ? 'bg-[#0381FE] text-white shadow-sm'
-                    : 'text-slate-700 dark:text-[#A0A0A0] hover:text-slate-900 dark:text-white hover:bg-slate-100 dark:bg-[#2A2A2E]'
+                    : 'text-slate-700 dark:text-[#A0A0A0] hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#2A2A2E]'
                 }`}
                 title={item.label}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-slate-900 dark:text-white' : ''}`} />
+                  <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : ''}`} />
                   {isExpanded && <span className="truncate">{item.label}</span>}
                 </div>
 
                 {isExpanded && count > 0 && (
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      isSelected ? 'bg-white/20 text-slate-900 dark:text-white' : 'bg-slate-200 dark:bg-[#2E2E33] text-slate-500 dark:text-[#A0A0A0]'
+                      isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-[#2E2E33] text-slate-500 dark:text-[#A0A0A0]'
                     }`}
                   >
                     {count}
@@ -294,7 +294,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       }} 
                     />
                     {isExpanded && (
-                      <span className="truncate" style={{ color: isSelected ? 'white' : undefined }}>
+                      <span className="truncate">
                         {folderName}
                       </span>
                     )}

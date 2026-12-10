@@ -120,19 +120,16 @@ export class GoogleDriveService {
   }
 
   private async getOrCreateAppFolder(): Promise<string> {
-    try {
-      const q = encodeURIComponent(`mimeType = 'application/vnd.google-apps.folder' and name = '${DRIVE_FOLDER_NAME}' and trashed = false`);
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&spaces=drive`, {
-        headers: { Authorization: `Bearer ${this.accessToken}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.files && data.files.length > 0) {
-          return data.files[0].id;
-        }
-      }
-    } catch (e) {
-      console.error('Error finding app folder:', e);
+    const q = encodeURIComponent(`mimeType = 'application/vnd.google-apps.folder' and name = '${DRIVE_FOLDER_NAME}' and trashed = false`);
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&spaces=drive`, {
+      headers: { Authorization: `Bearer ${this.accessToken}` },
+    });
+    if (!res.ok) {
+      throw new Error(`搜尋雲端資料夾失敗 (${res.status})`);
+    }
+    const data = await res.json();
+    if (data.files && data.files.length > 0) {
+      return data.files[0].id;
     }
 
     // Create folder via REST API
@@ -147,28 +144,27 @@ export class GoogleDriveService {
         mimeType: 'application/vnd.google-apps.folder',
       }),
     });
+    if (!createRes.ok) {
+      throw new Error(`建立雲端資料夾失敗 (${createRes.status})`);
+    }
     const folderData = await createRes.json();
     return folderData.id;
   }
 
   private async getOrCreateDataFileId(): Promise<string | null> {
-    try {
-      // 1. 全域搜尋最新的 CloudNotes_Data.json (依最後修改時間降冪排列，永遠選取最新的一份)
-      const q = encodeURIComponent(`name = '${DATA_FILE_NAME}' and trashed = false`);
-      const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime%20desc&spaces=drive`, {
-        headers: { Authorization: `Bearer ${this.accessToken}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.files && data.files.length > 0) {
-          return data.files[0].id;
-        }
-      }
-      return null;
-    } catch (e) {
-      console.error('Error finding data file:', e);
-      return null;
+    // 1. 全域搜尋最新的 CloudNotes_Data.json (依最後修改時間降冪排列，永遠選取最新的一份)
+    const q = encodeURIComponent(`name = '${DATA_FILE_NAME}' and trashed = false`);
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime%20desc&spaces=drive`, {
+      headers: { Authorization: `Bearer ${this.accessToken}` },
+    });
+    if (!res.ok) {
+      throw new Error(`搜尋雲端筆記檔失敗 (${res.status})`);
     }
+    const data = await res.json();
+    if (data.files && data.files.length > 0) {
+      return data.files[0].id;
+    }
+    return null;
   }
 
   public async syncNotesToDrive(notes: Note[]): Promise<boolean> {
@@ -178,7 +174,6 @@ export class GoogleDriveService {
 
     try {
       const existingFileId = await this.getOrCreateDataFileId();
-      const folderId = await this.getOrCreateAppFolder();
 
       const fileContent = JSON.stringify({
         version: '1.0.0',
@@ -188,7 +183,7 @@ export class GoogleDriveService {
 
       if (existingFileId) {
         // 更新既有的雲端同步檔
-        await fetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`, {
+        const patchRes = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${existingFileId}?uploadType=media`, {
           method: 'PATCH',
           headers: {
             Authorization: `Bearer ${this.accessToken}`,
@@ -196,8 +191,12 @@ export class GoogleDriveService {
           },
           body: fileContent,
         });
+        if (!patchRes.ok) {
+          throw new Error(`更新雲端筆記失敗 (${patchRes.status})`);
+        }
       } else {
-        // 首次建立新檔案
+        // 首次建立新檔案時才需要取得/建立資料夾
+        const folderId = await this.getOrCreateAppFolder();
         const metadata = {
           name: DATA_FILE_NAME,
           mimeType: 'application/json',
@@ -208,11 +207,14 @@ export class GoogleDriveService {
         form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
         form.append('file', new Blob([fileContent], { type: 'application/json' }));
 
-        await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+        const postRes = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
           method: 'POST',
           headers: { Authorization: `Bearer ${this.accessToken}` },
           body: form,
         });
+        if (!postRes.ok) {
+          throw new Error(`建立雲端筆記檔失敗 (${postRes.status})`);
+        }
       }
 
       return true;
@@ -237,12 +239,14 @@ export class GoogleDriveService {
         headers: { Authorization: `Bearer ${this.accessToken}` },
       });
 
-      if (!res.ok) return null;
+      if (!res.ok) {
+        throw new Error(`下載雲端筆記失敗 (${res.status})`);
+      }
       const data = await res.json();
       return data.notes || null;
     } catch (err) {
       console.error('Error downloading notes from Drive:', err);
-      return null;
+      throw err;
     }
   }
 }

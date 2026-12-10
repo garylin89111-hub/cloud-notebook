@@ -27,21 +27,37 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
   const [playingProgress, setPlayingProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [audioLevels, setAudioLevels] = useState<number[]>([10, 20, 15, 30, 25, 10]);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const isUnmountedRef = useRef(false);
   const audioChunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<any>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingTimeRef = useRef<number>(0);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const animFrameRef = useRef<number | null>(null);
 
   useEffect(() => {
+    isUnmountedRef.current = false;
     return () => {
+      isUnmountedRef.current = true;
       if (timerRef.current) clearInterval(timerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
       if (activeAudioRef.current) activeAudioRef.current.pause();
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (audioCtxRef.current) audioCtxRef.current.close().catch(() => {});
@@ -57,6 +73,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
 
       // Detect supported mimeType
       let options: MediaRecorderOptions = {};
@@ -78,7 +95,8 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 
       // Setup audio analyzer for visualizer bars
       try {
-        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const audioCtx = new AudioCtx();
         audioCtxRef.current = audioCtx;
         const source = audioCtx.createMediaStreamSource(stream);
         const analyser = audioCtx.createAnalyser();
@@ -122,6 +140,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
         const reader = new FileReader();
         reader.readAsDataURL(audioBlob);
         reader.onloadend = () => {
+          if (isUnmountedRef.current) return;
           const base64Audio = reader.result as string;
           const finalDuration = Math.max(1, recordingTimeRef.current);
           const newRec: AudioRecording = {
@@ -136,6 +155,9 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 
         // Stop stream tracks
         stream.getTracks().forEach((track) => track.stop());
+        if (streamRef.current === stream) {
+          streamRef.current = null;
+        }
       };
 
       // Request data chunks every 250ms
@@ -145,13 +167,10 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
       recordingTimeRef.current = 0;
 
       timerRef.current = setInterval(() => {
-        setRecordingTime((prev) => {
-          const next = prev + 1;
-          recordingTimeRef.current = next;
-          return next;
-        });
+        recordingTimeRef.current += 1;
+        setRecordingTime(recordingTimeRef.current);
       }, 1000);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error starting audio recording:', err);
       setErrorMessage('無法存取麥克風，請檢查瀏覽器麥克風權限或隱私設定。');
     }
@@ -172,9 +191,10 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
     if (playingId === recording.id && activeAudioRef.current) {
       if (activeAudioRef.current.paused) {
         activeAudioRef.current.play().catch(() => {});
+        setIsPaused(false);
       } else {
         activeAudioRef.current.pause();
-        setPlayingId(null);
+        setIsPaused(true);
       }
       return;
     }
@@ -185,6 +205,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
 
     const audio = new Audio(recording.dataUrl);
     activeAudioRef.current = audio;
+    setIsPaused(false);
 
     audio.ontimeupdate = () => {
       if (audio.duration && !isNaN(audio.duration)) {
@@ -227,7 +248,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
       )}
 
       {/* Recording Header Control */}
-      <div className="flex items-center justify-between p-4 rounded-2xl bg-[#222225] border border-slate-300 dark:border-[#333338]">
+      <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-100 dark:bg-[#222225] border border-slate-300 dark:border-[#333338]">
         <div className="flex items-center gap-3">
           <div className={`p-3 rounded-2xl transition-all ${
             isRecording 
@@ -295,31 +316,31 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
           recordings.map((rec) => (
             <div
               key={rec.id}
-              className="flex items-center justify-between p-3 rounded-2xl bg-[#222225] border border-slate-300 dark:border-[#333338] hover:border-[#0381FE] transition-all"
+              className="flex items-center justify-between p-3 rounded-2xl bg-slate-100 dark:bg-[#222225] border border-slate-300 dark:border-[#333338] hover:border-[#0381FE] transition-all"
             >
               <div className="flex items-center gap-3 flex-1 min-w-0 pr-2">
                 <button
                   type="button"
                   onClick={() => togglePlay(rec)}
                   className="w-10 h-10 rounded-2xl bg-[#0381FE] text-white flex items-center justify-center shrink-0 shadow-xs hover:bg-blue-600 transition-all cursor-pointer"
-                  title={playingId === rec.id ? '暫停' : '播放錄音'}
+                  title={playingId === rec.id && !isPaused ? '暫停' : '播放錄音'}
                 >
-                  {playingId === rec.id ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                  {playingId === rec.id && !isPaused ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
                 </button>
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-200 truncate">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
                       {rec.name}
                     </span>
-                    <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
                       <Clock className="w-3 h-3 text-slate-500" />
                       {formatSeconds(rec.durationSeconds || 0)}
                     </span>
                   </div>
 
                   {/* Progress Bar */}
-                  <div className="w-full bg-[#333338] h-1.5 rounded-full mt-2 overflow-hidden">
+                  <div className="w-full bg-slate-200 dark:bg-[#333338] h-1.5 rounded-full mt-2 overflow-hidden">
                     <div
                       className="bg-[#0381FE] h-full transition-all duration-100 rounded-full"
                       style={{
@@ -334,8 +355,8 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({
                 {/* Download button */}
                 <a
                   href={rec.dataUrl}
-                  download={`${rec.name}.webm`}
-                  className="p-2 rounded-xl text-slate-400 hover:text-slate-900 dark:text-white hover:bg-slate-200 dark:bg-[#2C2C30] transition-all"
+                  download={`${rec.name}.${rec.dataUrl.startsWith('data:audio/mp4') ? 'm4a' : rec.dataUrl.startsWith('data:audio/aac') ? 'aac' : 'webm'}`}
+                  className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-[#2C2C30] transition-all"
                   title="下載音訊檔"
                 >
                   <Download className="w-4 h-4" />

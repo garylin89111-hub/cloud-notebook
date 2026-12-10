@@ -126,23 +126,32 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           const hasAudio = note.audioRecordings && note.audioRecordings.length > 0;
           const hasTasks = Boolean(note.tasks && note.tasks.length > 0);
 
-          // Extract image preview URL from note.images or note.content
+          // Extract image preview URL from note.images or note.content (supports both Markdown and Tiptap HTML)
           const imagePreview = (() => {
             if (note.images && note.images.length > 0) return note.images[0].dataUrl;
             if (note.content) {
-              const match = note.content.match(/!\[.*?\]\((data:image\/[^)]+|https?:\/\/[^)]+)\)/);
-              if (match && match[1]) return match[1];
+              const mdMatch = note.content.match(/!\[.*?\]\((data:image\/[^)]+|https?:\/\/[^)]+)\)/);
+              if (mdMatch && mdMatch[1]) return mdMatch[1];
+              const htmlMatch = note.content.match(/<img[^>]+src=["'](data:image\/[^"']+|https?:\/\/[^"']+)["']/i);
+              if (htmlMatch && htmlMatch[1]) return htmlMatch[1];
             }
             return null;
           })();
 
-          // Clean text content by stripping raw markdown images and base64 strings
+          // Clean text content by stripping HTML tags, markdown images, and base64 strings
           const cleanText = note.content
             ? note.content
+                .replace(/<img[^>]*>/gi, ' ')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/&nbsp;/gi, ' ')
+                .replace(/&amp;/gi, '&')
+                .replace(/&lt;/gi, '<')
+                .replace(/&gt;/gi, '>')
                 .replace(/!\[.*?\]\((data:image\/[^)]+|https?:\/\/[^)]+)\)/g, '')
                 .replace(/!\[.*?\]/g, '')
                 .replace(/data:image\/[a-zA-Z]+;base64,[^\s]+/g, '')
                 .replace(/[#*`>-]/g, '')
+                .replace(/\s+/g, ' ')
                 .trim()
             : '';
 

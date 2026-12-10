@@ -183,12 +183,12 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     }
   }, [isReadOnly, editor]);
 
-  // Handle switching between different notes cleanly
+  // Handle switching between different notes cleanly (including empty new notes)
   useEffect(() => {
-    if (editor && note.content) {
+    if (editor) {
       editor.commands.setContent(prepareHtmlForEditor(note.content, note.images || []), { emitUpdate: false });
     }
-  }, [note.id]);
+  }, [note.id, editor]);
 
   // Auto-expand textarea to fit all content on page surface without scrollbar
   const adjustTextareaHeight = useCallback(() => {
@@ -260,10 +260,11 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
         currentCanvasData = historyStackRef.current[historyIndexRef.current].canvasData;
       }
 
+      const latest = noteRef.current;
       const newSnapshot: HistorySnapshot = {
-        title: fields.title !== undefined ? fields.title : note.title,
-        content: fields.content !== undefined ? fields.content : note.content,
-        tasks: fields.tasks !== undefined ? fields.tasks : (note.tasks || []),
+        title: fields.title !== undefined ? fields.title : latest.title,
+        content: fields.content !== undefined ? fields.content : latest.content,
+        tasks: fields.tasks !== undefined ? fields.tasks : (latest.tasks || []),
         canvasData: currentCanvasData,
       };
 
@@ -305,10 +306,11 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
         currentCanvasData = historyStackRef.current[historyIndexRef.current].canvasData;
       }
 
+      const latest = noteRef.current;
       const currentSnapshot: HistorySnapshot = {
-        title: note.title,
-        content: note.content,
-        tasks: note.tasks || [],
+        title: latest.title,
+        content: latest.content,
+        tasks: latest.tasks || [],
         canvasData: currentCanvasData,
       };
 
@@ -359,11 +361,12 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     if (!ctx) return;
 
     try {
+      const latest = noteRef.current;
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const newSnapshot: HistorySnapshot = {
-        title: note.title,
-        content: note.content,
-        tasks: note.tasks || [],
+        title: latest.title,
+        content: latest.content,
+        tasks: latest.tasks || [],
         canvasData: imgData,
       };
 
@@ -384,16 +387,18 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
           dataUrl,
           createdAt: new Date().toISOString(),
         };
-        onUpdateNote({
-          ...note,
+        const updated = {
+          ...latest,
           drawings: [drawingItem],
           updatedAt: new Date().toISOString(),
-        });
+        };
+        noteRef.current = updated;
+        onUpdateNote(updated);
       }
     } catch (err) {
       console.error('Error saving canvas state:', err);
     }
-  }, [note, onUpdateNote, updateUndoRedoState]);
+  }, [onUpdateNote, updateUndoRedoState]);
 
   const restoreSnapshot = useCallback((snapshot: HistorySnapshot) => {
     const canvas = canvasRef.current;
@@ -406,22 +411,29 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
       }
     }
 
+    const latest = noteRef.current;
     const dataUrl = canvas ? canvas.toDataURL('image/png') : '';
     const drawings = dataUrl ? [{ id: 'draw-overlay', dataUrl, createdAt: new Date().toISOString() }] : [];
 
-    onUpdateNote({
-      ...note,
+    if (editor) {
+      editor.commands.setContent(prepareHtmlForEditor(snapshot.content, latest.images || []), { emitUpdate: false });
+    }
+
+    const updated: Note = {
+      ...latest,
       title: snapshot.title,
       content: snapshot.content,
       tasks: snapshot.tasks,
       drawings,
       updatedAt: new Date().toISOString(),
-    });
+    };
+    noteRef.current = updated;
+    onUpdateNote(updated);
 
     setTimeout(() => {
       adjustTextareaHeight();
     }, 0);
-  }, [note, onUpdateNote, adjustTextareaHeight]);
+  }, [editor, onUpdateNote, adjustTextareaHeight]);
 
   const handleUndo = useCallback(() => {
     flushPendingTextHistory();
@@ -453,8 +465,13 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isReadOnly) return;
-      const isCmdOrCtrl = e.metaKey || e.ctrlKey;
+      const target = e.target as HTMLElement | null;
+      const isEditingText =
+        toolMode === 'text' &&
+        (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.closest('.ProseMirror'));
+      if (isEditingText) return; // Let Tiptap / native input handle text undo/redo
 
+      const isCmdOrCtrl = e.metaKey || e.ctrlKey;
       if (isCmdOrCtrl && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
@@ -469,7 +486,16 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo, isReadOnly]);
+  }, [handleUndo, handleRedo, isReadOnly, toolMode]);
+
+  // Cleanup pending debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (textDebounceTimerRef.current) {
+        clearTimeout(textDebounceTimerRef.current);
+      }
+    };
+  }, []);
 
   // Setup Canvas Layer over Paper Page
   const setupCanvas = useCallback(() => {
@@ -489,16 +515,19 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    if (initializedNoteIdRef.current !== note.id) {
-      initializedNoteIdRef.current = note.id;
+    const latest = noteRef.current;
+    if (initializedNoteIdRef.current !== latest.id) {
+      const targetNoteId = latest.id;
+      initializedNoteIdRef.current = targetNoteId;
       historyStackRef.current = [];
       historyIndexRef.current = -1;
 
       const createInitialSnapshot = (canvasData: ImageData | null) => {
+        if (initializedNoteIdRef.current !== targetNoteId) return;
         const initialSnapshot: HistorySnapshot = {
-          title: note.title,
-          content: note.content,
-          tasks: note.tasks || [],
+          title: latest.title,
+          content: latest.content,
+          tasks: latest.tasks || [],
           canvasData,
         };
         historyStackRef.current = [initialSnapshot];
@@ -506,15 +535,16 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
         updateUndoRedoState();
       };
 
-      if (note.drawings && note.drawings.length > 0 && note.drawings[0].dataUrl) {
+      if (latest.drawings && latest.drawings.length > 0 && latest.drawings[0].dataUrl) {
         const img = new Image();
         img.onload = () => {
+          if (initializedNoteIdRef.current !== targetNoteId) return;
           ctx.clearRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0);
           const initialData = ctx.getImageData(0, 0, width, height);
           createInitialSnapshot(initialData);
         };
-        img.src = note.drawings[0].dataUrl;
+        img.src = latest.drawings[0].dataUrl;
       } else {
         ctx.clearRect(0, 0, width, height);
         const initialData = ctx.getImageData(0, 0, width, height);
@@ -527,7 +557,7 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
     ) {
       ctx.putImageData(historyStackRef.current[historyIndexRef.current].canvasData!, 0, 0);
     }
-  }, [note.id, note.title, note.content, note.tasks, note.drawings, updateUndoRedoState]);
+  }, [note.id, updateUndoRedoState]);
 
   useEffect(() => {
     setupCanvas();
@@ -678,7 +708,9 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   const stopPointerDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawing) return;
     const canvas = canvasRef.current;
-    if (canvas) canvas.releasePointerCapture(e.pointerId);
+    if (canvas && canvas.hasPointerCapture(e.pointerId)) {
+      canvas.releasePointerCapture(e.pointerId);
+    }
     setIsDrawing(false);
 
     if (canvas) {
@@ -776,9 +808,31 @@ export const NoteEditorView: React.FC<NoteEditorViewProps> = ({
   };
 
   const handleDeleteImage = (id: string) => {
-    if (note.images) {
-      handleFieldChange({ images: note.images.filter((img) => img.id !== id) });
+    const latest = noteRef.current;
+    if (!latest.images) return;
+    const targetImg = latest.images.find((img) => img.id === id);
+    const remainingImages = latest.images.filter((img) => img.id !== id);
+
+    // 同步清理 HTML 中的 <img>，避免 prepareHtmlForEditor 再次自動補回或殘留
+    const div = document.createElement('div');
+    div.innerHTML = latest.content || '';
+    div.querySelectorAll('img').forEach((el) => {
+      const src = el.getAttribute('src');
+      const title = el.getAttribute('title');
+      if (
+        title === id ||
+        src === id ||
+        (targetImg && src === targetImg.dataUrl)
+      ) {
+        el.remove();
+      }
+    });
+    const cleanedContent = div.innerHTML;
+
+    if (editor) {
+      editor.commands.setContent(cleanedContent, { emitUpdate: false });
     }
+    handleFieldChange({ images: remainingImages, content: cleanedContent });
   };
 
   const handleDeletePDF = (id: string) => {

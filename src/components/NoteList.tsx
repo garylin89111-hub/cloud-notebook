@@ -46,11 +46,17 @@ export const NoteList: React.FC<NoteListProps> = ({
       if (selectedCategory === 'trash') return note.isDeleted;
       if (note.isDeleted) return false;
 
-      if (selectedCategory === 'favorites') if (!note.isFavorite) return false;
-      if (selectedCategory === 'pinned') if (!note.isPinned) return false;
-      if (selectedCategory === 'drawings') if (note.drawings.length === 0) return false;
-      if (selectedCategory === 'audio') if (note.audioRecordings.length === 0) return false;
-      if (['工作', '個人', '靈感', '隨記', '待辦事項'].includes(selectedCategory)) {
+      if (selectedCategory === 'favorites') {
+        if (!note.isFavorite) return false;
+      } else if (selectedCategory === 'pinned') {
+        if (!note.isPinned) return false;
+      } else if (selectedCategory === 'drawings') {
+        if (note.drawings.length === 0) return false;
+      } else if (selectedCategory === 'audio') {
+        if (note.audioRecordings.length === 0) return false;
+      } else if (selectedCategory === 'locked') {
+        if (!note.isLocked) return false;
+      } else if (selectedCategory !== 'all') {
         if (note.folder !== selectedCategory) return false;
       }
 
@@ -239,7 +245,13 @@ export const NoteList: React.FC<NoteListProps> = ({
 
                 {/* Content Snippet */}
                 <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed mb-3">
-                  {note.content.replace(/[#*`>-]/g, '') || '尚無內文...'}
+                  {note.isLocked
+                    ? '🔒 此筆記已加密鎖定，點擊輸入密碼解鎖'
+                    : note.content
+                        .replace(/<[^>]+>/g, ' ')
+                        .replace(/&nbsp;/g, ' ')
+                        .replace(/[#*`>-]/g, '')
+                        .trim() || '尚無內文...'}
                 </p>
 
                 {/* Attachments & Folder Meta Row */}

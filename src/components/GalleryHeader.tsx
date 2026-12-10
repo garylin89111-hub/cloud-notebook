@@ -102,6 +102,7 @@ export const GalleryHeader: React.FC<GalleryHeaderProps> = ({
         alert('請選擇有效的 PDF 檔案 (.pdf)');
       }
     }
+    e.target.value = '';
   };
 
   // Render Samsung Notes Selection Top Bar when 1 or more items are selected
@@ -249,19 +250,19 @@ export const GalleryHeader: React.FC<GalleryHeaderProps> = ({
       {/* Right Controls Area */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0">
         {/* Search Input Box */}
-        <div className="relative hidden lg:block w-40 xl:w-56 shrink-0">
+        <div className="relative w-28 sm:w-40 xl:w-56 shrink-0">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 dark:text-[#A0A0A0]" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="搜尋所有筆記..."
+            placeholder="搜尋筆記..."
             className="w-full pl-9 pr-4 py-1.5 rounded-xl bg-white dark:bg-[#1F1F22] border border-slate-200 dark:border-[#2C2C30] text-xs font-medium text-slate-900 dark:text-white placeholder-[#A0A0A0] focus:outline-none focus:border-[#0381FE] transition-colors"
           />
           {searchQuery && (
             <button
               onClick={() => onSearchChange('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-500 dark:text-[#A0A0A0] hover:text-slate-900 dark:text-white"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-500 dark:text-[#A0A0A0] hover:text-slate-900 dark:hover:text-white"
             >
               ✕
             </button>
